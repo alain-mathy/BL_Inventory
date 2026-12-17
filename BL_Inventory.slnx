@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="BL_Inventory/BL_Inventory.Shared/BL_Inventory.Shared.csproj" />
+  <Project Path="BL_Inventory/BL_Inventory/BL_Inventory.Client/BL_Inventory.Client.csproj" />
+  <Project Path="BL_Inventory/BL_Inventory/BL_Inventory/BL_Inventory.csproj" />
+</Solution>
