@@ -2,6 +2,7 @@
 @attribute [Authorize(Roles = $"{nameof(UserRole.Admin)},{nameof(UserRole.Manager)}")]
 @rendermode @(new InteractiveAutoRenderMode(prerender: false))
 
+@using BL_Inventory.Client.Helpers
 @using BL_Inventory.Shared.DTOs.Assets
 @using BL_Inventory.Shared.DTOs.Users
 @using BL_Inventory.Shared.Enums
@@ -28,6 +29,9 @@
             </button>
             <button type="button" class="btn btn-primary btn-sm" @onclick="OpenCreateModal">
                 <i class="bi bi-plus-lg me-1"></i>New Asset
+            </button>
+            <button type="button" class="btn btn-outline-success btn-sm" @onclick="ExportCsvAsync" disabled="@(!FilteredAssets.Any())">
+                <i class="bi bi-file-earmark-spreadsheet me-1"></i>Export CSV
             </button>
         </div>
     </div>
@@ -561,4 +565,35 @@
         AssetStatus.LostOrStolen => "bg-danger",
         _ => "bg-secondary"
     };
+
+    private async Task ExportCsvAsync()
+    {
+        var dataToExport = FilteredAssets.ToList();
+        if (!dataToExport.Any())
+        {
+            ToastService.ShowWarning("No assets to export.");
+            return;
+        }
+
+        var csv = CsvExporter.GenerateCsv(
+            dataToExport,
+            ("Asset Tag", a => a.AssetTag),
+            ("Serial Number", a => a.SerialNumber),
+            ("Name", a => a.Name),
+            ("Brand", a => a.Brand),
+            ("Model", a => a.Model),
+            ("Category", a => a.Category),
+            ("Status", a => a.Status),
+            ("Purchase Date", a => a.PurchaseDate),
+            ("Purchase Price (EUR)", a => a.PurchasePrice),
+            ("Warranty Expiration", a => a.WarrantyExpirationDate),
+            ("Assigned To", a => a.AssignedToUserName ?? "In Stock"),
+            ("Assignee Email", a => a.AssignedToUserEmail)
+        );
+
+        var fileName = $"BL_Inventory_Assets_{DateTime.Now:yyyyMMdd_HHmm}.csv";
+        await JS.InvokeVoidAsync("fileHelper.downloadCsv", fileName, csv);
+        ToastService.ShowSuccess($"Exported {dataToExport.Count} asset(s) to CSV.");
+    }
+
 }
