@@ -1,0 +1,395 @@
+﻿@page "/admin/users-management"
+@attribute [Authorize(Roles = $"{nameof(UserRole.Admin)},{nameof(UserRole.Manager)}")]
+@rendermode @(new InteractiveAutoRenderMode(prerender: false))
+
+<PageTitle>Users Management - BL Inventory</PageTitle>
+
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h2 class="fw-bold mb-1">
+                <i class="bi bi-people-fill text-primary me-2"></i>Users Management
+            </h2>
+            <p class="text-muted mb-0">Manage user accounts, status, and system access roles</p>
+        </div>
+
+        <button type="button" class="btn btn-outline-primary btn-sm" @onclick="LoadUsersAsync" disabled="@_isLoading">
+            <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+        </button>
+    </div>
+
+    <!-- Filters Bar -->
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-5">
+                    <label class="form-label small fw-semibold text-muted">Search</label>
+                    <div class="input-group">
+                        <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+                        <input type="text"
+                               class="form-control"
+                               placeholder="Search by name or email..."
+                               @bind="_searchTerm"
+                               @bind:event="oninput" />
+                        @if (!string.IsNullOrEmpty(_searchTerm))
+                        {
+                            <button type="button" class="btn btn-outline-secondary" @onclick="() => _searchTerm = string.Empty">
+                                <i class="bi bi-x"></i>
+                            </button>
+                        }
+                    </div>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold text-muted">Role</label>
+                    <select class="form-select" @bind="_selectedRoleFilter">
+                        <option value="">All Roles</option>
+                        <option value="@nameof(UserRole.Admin)">Admin</option>
+                        <option value="@nameof(UserRole.Manager)">Manager</option>
+                        <option value="@nameof(UserRole.User)">User</option>
+                    </select>
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold text-muted">Status</label>
+                    <select class="form-select" @bind="_statusFilter">
+                        <option value="active">Active Only</option>
+                        <option value="deleted">Deactivated Only</option>
+                        <option value="all">All Accounts</option>
+                    </select>
+                </div>
+
+                <div class="col-md-2 text-md-end">
+                    <span class="badge bg-light text-dark border py-2 px-3">
+                        @FilteredUsers.Count() user(s)
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- QuickGrid Table -->
+    <div class="card shadow-sm border-0">
+        <div class="card-body p-0">
+            @if (_isLoading)
+            {
+                <div class="text-center py-5">
+                    <div class="spinner-border text-primary" role="status"></div>
+                    <p class="text-muted mt-2 mb-0">Loading users...</p>
+                </div>
+            }
+            else if (!FilteredUsers.Any())
+            {
+                <div class="text-center py-5">
+                    <i class="bi bi-person-x text-muted fs-1"></i>
+                    <p class="text-muted mt-2 mb-0">No users match your current filters.</p>
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <QuickGrid Items="@FilteredUsers" Pagination="@_pagination" Class="table table-hover align-middle mb-0">
+                        <TemplateColumn Title="User" SortBy="@(GridSort<UserListDto>.ByAscending(u => u.LastName).ThenAscending(u => u.FirstName))">
+                            <div class="d-flex align-items-center gap-2 py-1">
+                                @if (!string.IsNullOrWhiteSpace(context.ImageUrl))
+                                {
+                                    <img src="@context.ImageUrl" alt="@context.FullName" class="rounded-circle object-fit-cover" style="width: 36px; height: 36px;" />
+                                }
+                                else
+                                {
+                                    <div class="rounded-circle bg-primary bg-opacity-10 text-primary d-flex align-items-center justify-content-center fw-bold" style="width: 36px; height: 36px;">
+                                        @GetInitials(context)
+                                    </div>
+                                }
+                                <div>
+                                    <div class="fw-semibold @(context.IsDeleted ? "text-decoration-line-through text-muted" : "")">
+                                        @context.FullName
+                                        @if (context.Id == _currentUserId)
+                                        {
+                                            <span class="badge bg-info text-dark ms-1">You</span>
+                                        }
+                                    </div>
+                                    <div class="small text-muted">@context.Email</div>
+                                </div>
+                            </div>
+                        </TemplateColumn>
+
+                        <TemplateColumn Title="Role" SortBy="@(GridSort<UserListDto>.ByAscending(u => u.RoleId))">
+                            @if (_isCurrentUserAdmin && context.Id != _currentUserId && !context.IsDeleted)
+                            {
+                                <select class="form-select form-select-sm w-auto"
+                                        value="@context.RoleId"
+                                        disabled="@_isProcessingAction"
+                                        @onchange="@(e => HandleRoleChangedAsync(context, e))">
+                                    @foreach (UserRole role in Enum.GetValues<UserRole>())
+                                    {
+                                        <option value="@((int)role)">@role.ToString()</option>
+                                    }
+                                </select>
+                            }
+                            else
+                            {
+                                <span class="badge @GetRoleBadgeClass(context.RoleName)">@context.RoleName</span>
+                            }
+                        </TemplateColumn>
+
+                        <PropertyColumn Property="@(u => u.AssignedAssetsCount)" Title="Assigned Assets" Sortable="true" Align="Align.Center" />
+
+                        <TemplateColumn Title="Last Login" SortBy="@(GridSort<UserListDto>.ByDescending(u => u.LastLogin))">
+                            @if (context.LastLogin.HasValue)
+                            {
+                                <span class="small">@context.LastLogin.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+                            }
+                            else
+                            {
+                                <span class="small text-muted fst-italic">Never</span>
+                            }
+                        </TemplateColumn>
+
+                        <TemplateColumn Title="Status" SortBy="@(GridSort<UserListDto>.ByAscending(u => u.IsDeleted))">
+                            @if (context.IsDeleted)
+                            {
+                                <span class="badge bg-danger bg-opacity-10 text-danger border border-danger">Deactivated</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-success bg-opacity-10 text-success border border-success">Active</span>
+                            }
+                        </TemplateColumn>
+
+                        <TemplateColumn Title="Actions" Align="Align.End">
+                            @if (CanManageUser(context))
+                            {
+                                @if (context.IsDeleted)
+                                {
+                                    <button type="button"
+                                            class="btn btn-outline-success btn-sm"
+                                            disabled="@_isProcessingAction"
+                                            @onclick="() => HandleRestoreUserAsync(context)">
+                                        <i class="bi bi-arrow-counterclockwise me-1"></i>Restore
+                                    </button>
+                                }
+                                else
+                                {
+                                    <button type="button"
+                                            class="btn btn-outline-danger btn-sm"
+                                            disabled="@_isProcessingAction"
+                                            @onclick="() => OpenDeleteConfirmation(context)">
+                                        <i class="bi bi-person-dash me-1"></i>Deactivate
+                                    </button>
+                                }
+                            }
+                        </TemplateColumn>
+                    </QuickGrid>
+                </div>
+
+                <div class="card-footer bg-white border-top py-2">
+                    <Paginator State="@_pagination" />
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@if (_userToDeactivate is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title">
+                        <i class="bi bi-exclamation-triangle-fill me-2"></i>Confirm Deactivation
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="CloseDeleteConfirmation"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-2">
+                        Are you sure you want to deactivate <strong>@_userToDeactivate.FullName</strong> (@_userToDeactivate.Email)?
+                    </p>
+                    <p class="text-muted small mb-0">
+                        This user will no longer be able to sign in until an Administrator or Manager restores their account.
+                    </p>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-secondary" @onclick="CloseDeleteConfirmation" disabled="@_isProcessingAction">
+                        Cancel
+                    </button>
+                    <button type="button" class="btn btn-danger" @onclick="ConfirmDeactivateUserAsync" disabled="@_isProcessingAction">
+                        @if (_isProcessingAction)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                        }
+                        Deactivate Account
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<UserListDto> _users = [];
+    private readonly PaginationState _pagination = new() { ItemsPerPage = 10 };
+
+    private bool _isLoading = true;
+    private bool _isProcessingAction;
+    private int _currentUserId;
+    private bool _isCurrentUserAdmin;
+
+    private string _searchTerm = string.Empty;
+    private string _selectedRoleFilter = string.Empty;
+    private string _statusFilter = "active";
+
+    private UserListDto? _userToDeactivate;
+
+    private IQueryable<UserListDto> FilteredUsers => _users
+        .Where(u => _statusFilter switch
+        {
+            "active" => !u.IsDeleted,
+            "deleted" => u.IsDeleted,
+            _ => true
+        })
+        .Where(u => string.IsNullOrWhiteSpace(_selectedRoleFilter) || u.RoleName == _selectedRoleFilter)
+        .Where(u => string.IsNullOrWhiteSpace(_searchTerm)
+                 || u.FullName.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase)
+                 || u.Email.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase))
+        .AsQueryable();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        if (int.TryParse(user.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id))
+        {
+            _currentUserId = id;
+        }
+
+        _isCurrentUserAdmin = user.IsInRole(nameof(UserRole.Admin));
+
+        await LoadUsersAsync();
+    }
+
+    private async Task LoadUsersAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            var response = await UserService.GetAllUsersAsync();
+            if (response.Success && response.Data is not null)
+            {
+                _users = response.Data;
+            }
+            else
+            {
+                ToastService.ShowError(response.Message);
+            }
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private bool CanManageUser(UserListDto targetUser)
+    {
+        if (targetUser.Id == _currentUserId) return false;
+        if (_isCurrentUserAdmin) return true;
+        return targetUser.RoleId == (int)UserRole.User;
+    }
+
+    private async Task HandleRoleChangedAsync(UserListDto user, ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var newRoleId) || newRoleId == user.RoleId)
+            return;
+
+        _isProcessingAction = true;
+        try
+        {
+            var request = new UpdateUserRoleRequestDto
+            {
+                UserId = user.Id,
+                NewRole = (UserRole)newRoleId
+            };
+
+            var response = await UserService.UpdateUserRoleAsync(request);
+            if (response.Success)
+            {
+                ToastService.ShowSuccess(response.Message);
+                await LoadUsersAsync();
+            }
+            else
+            {
+                ToastService.ShowError(response.Message);
+            }
+        }
+        finally
+        {
+            _isProcessingAction = false;
+        }
+    }
+
+    private void OpenDeleteConfirmation(UserListDto user) => _userToDeactivate = user;
+
+    private void CloseDeleteConfirmation() => _userToDeactivate = null;
+
+    private async Task ConfirmDeactivateUserAsync()
+    {
+        if (_userToDeactivate is null) return;
+
+        _isProcessingAction = true;
+        try
+        {
+            var response = await UserService.SoftDeleteUserAsync(_userToDeactivate.Id);
+            if (response.Success)
+            {
+                ToastService.ShowSuccess(response.Message);
+                _userToDeactivate = null;
+                await LoadUsersAsync();
+            }
+            else
+            {
+                ToastService.ShowError(response.Message);
+            }
+        }
+        finally
+        {
+            _isProcessingAction = false;
+        }
+    }
+
+    private async Task HandleRestoreUserAsync(UserListDto user)
+    {
+        _isProcessingAction = true;
+        try
+        {
+            var response = await UserService.RestoreUserAsync(user.Id);
+            if (response.Success)
+            {
+                ToastService.ShowSuccess(response.Message);
+                await LoadUsersAsync();
+            }
+            else
+            {
+                ToastService.ShowError(response.Message);
+            }
+        }
+        finally
+        {
+            _isProcessingAction = false;
+        }
+    }
+
+    private static string GetInitials(UserListDto u)
+    {
+        var first = !string.IsNullOrEmpty(u.FirstName) ? u.FirstName[0].ToString().ToUpper() : "";
+        var last = !string.IsNullOrEmpty(u.LastName) ? u.LastName[0].ToString().ToUpper() : "";
+        return $"{first}{last}";
+    }
+
+    private static string GetRoleBadgeClass(string roleName) => roleName switch
+    {
+        nameof(UserRole.Admin) => "bg-danger",
+        nameof(UserRole.Manager) => "bg-warning text-dark",
+        _ => "bg-secondary"
+    };
+}

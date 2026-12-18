@@ -16,10 +16,6 @@
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 		</PackageReference>
 	</ItemGroup>
-
-	<ItemGroup>
-		<Folder Include="Services\" />
-	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\$(MSBuildProjectName).Client\$(MSBuildProjectName).Client.csproj" />
 		<ProjectReference Include="..\..\$(MSBuildProjectName).Shared\$(MSBuildProjectName).Shared.csproj" />

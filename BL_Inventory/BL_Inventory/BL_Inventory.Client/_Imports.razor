@@ -18,9 +18,11 @@
 @using BL_Inventory.Shared.Interfaces
 @using BL_Inventory.Shared.DTOs.Address
 @using BL_Inventory.Shared.DTOs.Auth
+@using BL_Inventory.Shared.DTOs.Users
 
 @inject IAddressService AddressService
 @inject IAuthService AuthService
+@inject IUserService UserService
 @inject ToastService ToastService
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
