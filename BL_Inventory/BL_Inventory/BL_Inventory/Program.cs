@@ -68,6 +68,7 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     app.UseWebAssemblyDebugging();
+    await DbInitializer.SeedDemoDataAsync(app.Services);
 }
 else
 {
