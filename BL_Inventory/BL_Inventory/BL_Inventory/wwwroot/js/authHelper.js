@@ -9,6 +9,14 @@
             body: JSON.stringify(payload)
         });
 
+        const contentType = response.headers.get("content-type");
+        if (!contentType || !contentType.includes("application/json")) {
+            return {
+                isSuccess: false,
+                errorMessage: "API endpoint did not return JSON."
+            };
+        }
+
         let data = null;
         try {
             data = await response.json();
@@ -18,8 +26,8 @@
 
         if (typeof data === 'object' && data !== null) {
             return {
-                isSuccess: data.isSuccess ?? response.ok,
-                errorMessage: data.errorMessage ?? (response.ok ? null : 'Invalid email or password.'),
+                isSuccess: data.isSuccess ?? data.success ?? response.ok,
+                errorMessage: data.errorMessage ?? data.message ?? (response.ok ? null : 'Invalid email or password.'),
                 requiresEmailVerification: data.requiresEmailVerification ?? false
             };
         }
@@ -31,6 +39,7 @@
         };
     },
 
+
     register: async function (url, payload) {
         const response = await fetch(url, {
             method: 'POST',
@@ -41,6 +50,14 @@
             body: JSON.stringify(payload)
         });
 
+        const contentType = response.headers.get("content-type");
+        if (!contentType || !contentType.includes("application/json")) {
+            return {
+                isSuccess: false,
+                errorMessage: "API endpoint did not return JSON."
+            };
+        }
+
         let data = null;
         try {
             data = await response.json();
@@ -50,8 +67,8 @@
 
         if (typeof data === 'object' && data !== null) {
             return {
-                isSuccess: data.isSuccess ?? response.ok,
-                errorMessage: data.errorMessage ?? (response.ok ? null : 'Registration failed.')
+                isSuccess: data.isSuccess ?? data.success ?? response.ok,
+                errorMessage: data.errorMessage ?? data.message ?? (response.ok ? null : 'Registration failed.')
             };
         }
 
@@ -60,6 +77,7 @@
             errorMessage: response.ok ? null : 'Registration failed.'
         };
     },
+
 
     logout: async function (url) {
         const response = await fetch(url, {

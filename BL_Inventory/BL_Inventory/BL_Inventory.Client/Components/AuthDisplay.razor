@@ -5,10 +5,10 @@
         <div class="d-flex align-items-center gap-3">
             @if (!context.User.IsInRole(nameof(UserRole.Admin)))
             {
-                <!-- Quick access to My Loans (Users & Managers) -->
-                <a href="/my-loans" class="btn btn-outline-primary btn-sm fw-semibold d-flex align-items-center gap-2">
-                    <i class="bi bi-bookmark-check"></i>
-                    <span>My Loans</span>
+                <!-- Quick access to My Assigned Assets (Users & Managers) -->
+                <a href="/my-assets" class="btn btn-outline-primary btn-sm fw-semibold d-flex align-items-center gap-2">
+                    <i class="bi bi-laptop"></i>
+                    <span>My Assets</span>
                 </a>
 
                 <!-- Dropdown visible for Users & Managers -->
@@ -47,20 +47,21 @@
                                     <span>Change Password</span>
                                 </button>
                             </li>
+                            <li><hr class="dropdown-divider" /></li>
                             <li>
                                 <button type="button"
                                         class="dropdown-item d-flex align-items-center gap-2 py-2"
-                                        @onclick='() => NavigateTo("/my-items")'>
-                                    <i class="bi bi-box2-heart text-primary"></i>
-                                    <span>My Shared Items</span>
+                                        @onclick='() => NavigateTo("/my-assets")'>
+                                    <i class="bi bi-pc-display text-primary"></i>
+                                    <span>My Assigned Assets</span>
                                 </button>
                             </li>
                             <li>
                                 <button type="button"
                                         class="dropdown-item d-flex align-items-center gap-2 py-2"
-                                        @onclick='() => NavigateTo("/my-loans")'>
-                                    <i class="bi bi-journal-bookmark text-primary"></i>
-                                    <span>My Loans</span>
+                                        @onclick='() => NavigateTo("/my-tickets")'>
+                                    <i class="bi bi-tools text-primary"></i>
+                                    <span>Maintenance Tickets</span>
                                 </button>
                             </li>
                         </ul>
@@ -106,20 +107,14 @@
     private bool _isLoggingOut;
     private bool _isDropdownOpen;
 
-    private void ToggleDropdown()
-    {
-        _isDropdownOpen = !_isDropdownOpen;
-    }
+    private void ToggleDropdown() => _isDropdownOpen = !_isDropdownOpen;
 
-    private void CloseDropdown()
-    {
-        _isDropdownOpen = false;
-    }
+    private void CloseDropdown() => _isDropdownOpen = false;
 
     private static string GetDisplayName(ClaimsPrincipal user)
     {
-        return user.Identity?.Name
-            ?? user.FindFirst(ClaimTypes.GivenName)?.Value
+        return user.FindFirst(ClaimTypes.GivenName)?.Value
+            ?? user.Identity?.Name
             ?? user.FindFirst(ClaimTypes.Name)?.Value
             ?? user.FindFirst("name")?.Value
             ?? user.FindFirst(ClaimTypes.Email)?.Value
@@ -132,8 +127,16 @@
 
         try
         {
-            await JS.InvokeAsync<bool>("authHelper.logout", "/api/auth/logout");
-            Navigation.NavigateTo("/", forceLoad: true);
+            var isSuccess = await JS.InvokeAsync<bool>("authHelper.logout", "/api/auth/logout");
+            if (isSuccess)
+            {
+                ToastService.ShowInfo("You have been signed out.");
+                Navigation.NavigateTo("/login", forceLoad: true);
+            }
+            else
+            {
+                ToastService.ShowError("Failed to sign out.");
+            }
         }
         catch
         {

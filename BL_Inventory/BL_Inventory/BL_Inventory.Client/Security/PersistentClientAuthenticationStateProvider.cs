@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Components;
+﻿using BL_Inventory.Shared.Interfaces;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using System.Security.Claims;
 
@@ -6,55 +7,75 @@ namespace BL_Inventory.Client.Security
 {
     public class PersistentClientAuthenticationStateProvider : AuthenticationStateProvider
     {
-        private static readonly Task<AuthenticationState> UnauthenticatedState =
-            Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity())));
+        private static readonly AuthenticationState UnauthenticatedState =
+            new(new ClaimsPrincipal(new ClaimsIdentity()));
 
-        private readonly Task<AuthenticationState> _authenticationStateTask = UnauthenticatedState;
+        private readonly Task<AuthenticationState> _authenticationStateTask;
 
-        /// <summary>
-        /// Initializes a new instance of the <see cref="PersistentClientAuthenticationStateProvider"/> class.
-        /// </summary>
-        /// <param name="state">The persistent component state provider to extract shared metadata from.</param>
-        public PersistentClientAuthenticationStateProvider(PersistentComponentState state)
+        public PersistentClientAuthenticationStateProvider(
+            PersistentComponentState state,
+            IAuthService authService)
         {
-            if (!state.TryTakeFromJson<Dictionary<string, string?>>("AuthenticationStateInfo", out var userInfo) || userInfo is null)
+            if (state.TryTakeFromJson<Dictionary<string, string?>>("AuthenticationStateInfo", out var userInfo)
+                && userInfo is not null)
             {
+                _authenticationStateTask = Task.FromResult(new AuthenticationState(BuildPrincipal(
+                    userInfo.GetValueOrDefault("UserId"),
+                    userInfo.GetValueOrDefault("Email"),
+                    userInfo.GetValueOrDefault("FirstName"),
+                    userInfo.GetValueOrDefault("LastName"),
+                    userInfo.GetValueOrDefault("Role"))));
                 return;
             }
 
-            var userId = userInfo["UserId"];
-            var email = userInfo["Email"];
-            var firstName = userInfo["FirstName"];
-            var lastName = userInfo["LastName"];
-            var role = userInfo["Role"];
+            // Fetch session from /api/auth/me when prerender: false is used
+            _authenticationStateTask = FetchFromApiAsync(authService);
+        }
 
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() => _authenticationStateTask;
+
+        private static async Task<AuthenticationState> FetchFromApiAsync(IAuthService authService)
+        {
+            try
+            {
+                var response = await authService.GetCurrentUserAsync();
+                if (response.Success && response.Data is not null)
+                {
+                    var u = response.Data;
+                    return new AuthenticationState(BuildPrincipal(
+                        u.Id.ToString(), u.Email, u.FirstName, u.LastName, u.Role));
+                }
+            }
+            catch
+            {
+                // Ignore errors and fallback to unauthenticated
+            }
+
+            return UnauthenticatedState;
+        }
+
+        private static ClaimsPrincipal BuildPrincipal(
+            string? userId, string? email, string? firstName, string? lastName, string? role)
+        {
             if (string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(email))
-            {
-                return;
-            }
+                return new ClaimsPrincipal(new ClaimsIdentity());
 
             var displayName = !string.IsNullOrEmpty(firstName) && !string.IsNullOrEmpty(lastName)
                 ? $"{firstName} {lastName}"
                 : email;
 
             var claims = new List<Claim>
-            {
-                new(ClaimTypes.NameIdentifier, userId),
-                new(ClaimTypes.Name, displayName),
-                new(ClaimTypes.Email, email)
-            };
+        {
+            new(ClaimTypes.NameIdentifier, userId),
+            new(ClaimTypes.Name, displayName),
+            new(ClaimTypes.Email, email)
+        };
 
             if (!string.IsNullOrEmpty(firstName)) claims.Add(new Claim(ClaimTypes.GivenName, firstName));
             if (!string.IsNullOrEmpty(lastName)) claims.Add(new Claim(ClaimTypes.Surname, lastName));
             if (!string.IsNullOrEmpty(role)) claims.Add(new Claim(ClaimTypes.Role, role));
 
-            // Explicitly specify ClaimTypes.Name and ClaimTypes.Role for Identity.Name and IsInRole()
-            var identity = new ClaimsIdentity(claims, "CustomAuthType", ClaimTypes.Name, ClaimTypes.Role);
-            var principal = new ClaimsPrincipal(identity);
-
-            _authenticationStateTask = Task.FromResult(new AuthenticationState(principal));
+            return new ClaimsPrincipal(new ClaimsIdentity(claims, "CustomAuthType", ClaimTypes.Name, ClaimTypes.Role));
         }
-
-        public override Task<AuthenticationState> GetAuthenticationStateAsync() => _authenticationStateTask;
     }
 }

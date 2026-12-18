@@ -4,7 +4,7 @@
 <div class="top-row ps-3 navbar navbar-dark">
     <div class="container-fluid">
         <a class="navbar-brand d-flex align-items-center gap-2" href="">
-            <i class="bi bi-book-half"></i>
+            <i class="bi bi-box-seam-fill"></i>
             <span>BL_Inventory</span>
         </a>
         <button title="Navigation menu" class="navbar-toggler" @onclick="ToggleNavMenu">
@@ -19,14 +19,14 @@
         <div class="nav-item px-3">
             <NavLink class="nav-link d-flex align-items-center gap-2" href="" Match="NavLinkMatch.All">
                 <i class="bi bi-house-door-fill"></i>
-                <span>Home</span>
+                <span>Dashboard</span>
             </NavLink>
         </div>
 
         <div class="nav-item px-3">
             <NavLink class="nav-link d-flex align-items-center gap-2" href="/catalog">
                 <i class="bi bi-search"></i>
-                <span>Catalog</span>
+                <span>Asset Catalog</span>
             </NavLink>
         </div>
 
@@ -34,16 +34,16 @@
         <AuthorizeView>
             <Authorized>
                 <div class="nav-item px-3">
-                    <NavLink class="nav-link d-flex align-items-center gap-2" href="/my-loans">
-                        <i class="bi bi-bookmark-check"></i>
-                        <span>My Loans</span>
+                    <NavLink class="nav-link d-flex align-items-center gap-2" href="/my-assets">
+                        <i class="bi bi-laptop"></i>
+                        <span>My Assets</span>
                     </NavLink>
                 </div>
 
                 <div class="nav-item px-3">
-                    <NavLink class="nav-link d-flex align-items-center gap-2" href="/my-items">
-                        <i class="bi bi-box2-heart"></i>
-                        <span>My Shared Items</span>
+                    <NavLink class="nav-link d-flex align-items-center gap-2" href="/my-tickets">
+                        <i class="bi bi-tools"></i>
+                        <span>My Maintenance Tickets</span>
                     </NavLink>
                 </div>
             </Authorized>
@@ -60,26 +60,31 @@
                 </div>
 
                 <div class="nav-item px-3">
-                    <NavLink class="nav-link d-flex align-items-center gap-2" href="/manage/loans">
-                        <i class="bi bi-list-check"></i>
-                        <span>All Loans & Overdue</span>
+                    <NavLink class="nav-link d-flex align-items-center gap-2" href="/manage/assets">
+                        <i class="bi bi-pc-display-horizontal"></i>
+                        <span>Manage Assets</span>
                     </NavLink>
                 </div>
 
                 <div class="nav-item px-3">
-                    <NavLink class="nav-link d-flex align-items-center gap-2" href="/manage/catalog">
-                        <i class="bi bi-gear-wide-connected"></i>
-                        <span>Manage Catalog</span>
+                    <NavLink class="nav-link d-flex align-items-center gap-2" href="/manage/assignments">
+                        <i class="bi bi-clock-history"></i>
+                        <span>Assignment History</span>
                     </NavLink>
                 </div>
 
                 <div class="nav-item px-3">
-                    <NavLink class="nav-link d-flex align-items-center gap-2" href="/manage/categories">
-                        <i class="bi bi-tags-fill"></i>
-                        <span>Categories</span>
+                    <NavLink class="nav-link d-flex align-items-center gap-2" href="/manage/tickets">
+                        <i class="bi bi-wrench-adjustable-circle"></i>
+                        <span>All Maintenance Tickets</span>
                     </NavLink>
                 </div>
+            </Authorized>
+        </AuthorizeView>
 
+        <!-- Admin Section (Admin only) -->
+        <AuthorizeView Roles="@nameof(UserRole.Admin)">
+            <Authorized>
                 <hr class="text-white-50 mx-3 my-2" />
                 <div class="px-3 mb-1">
                     <small class="text-uppercase text-white-50 fw-bold" style="font-size: 0.7rem; letter-spacing: 0.05em;">
@@ -90,16 +95,9 @@
                 <div class="nav-item px-3">
                     <NavLink class="nav-link d-flex align-items-center gap-2" href="/admin/users-management">
                         <i class="bi bi-people-fill"></i>
-                        <span>Users</span>
+                        <span>Users Management</span>
                     </NavLink>
                 </div>
-            </Authorized>
-        </AuthorizeView>
-
-        <!-- Admin Section (Admin only) -->
-        <AuthorizeView Roles="@nameof(UserRole.Admin)">
-            <Authorized>
-                
             </Authorized>
         </AuthorizeView>
     </nav>

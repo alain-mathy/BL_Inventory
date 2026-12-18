@@ -1,6 +1,7 @@
 using BL_Inventory.Client.Pages;
 using BL_Inventory.Client.Services;
 using BL_Inventory.Components;
+using BL_Inventory.Data;
 using BL_Inventory.Security;
 using BL_Inventory.Services;
 using BL_Inventory.Shared.Interfaces;
@@ -17,8 +18,8 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents(options => options.DetailedErrors = true)
     .AddInteractiveWebAssemblyComponents();
 
-// builder.Services.AddDbContext<AppDbContext>(options =>
-//    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+builder.Services.AddDbContext<AppDbContext>(options =>
+   options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
@@ -44,13 +45,16 @@ builder.Services.AddScoped(sp =>
 });
 
 // Replace or enrich the baseline Blazor authentication registration:
-builder.Services.AddScoped<AuthenticationStateProvider, PersistingServerAuthenticationStateProvider>();
+builder.Services.AddScoped<PersistingServerAuthenticationStateProvider>();
+builder.Services.AddScoped<AuthenticationStateProvider>(sp => sp.GetRequiredService<PersistingServerAuthenticationStateProvider>());
+
 
 builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();
 
 builder.Services.AddScoped<IAuthService, ServerAuthService>();
 
 builder.Services.AddScoped<ToastService>();
+builder.Services.AddScoped<IAddressService, ClientAddressService>();
 
 builder.Services.AddControllers();
 builder.Services.AddHttpClient();
