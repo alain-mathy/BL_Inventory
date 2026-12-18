@@ -20,11 +20,13 @@
 @using BL_Inventory.Shared.DTOs.Auth
 @using BL_Inventory.Shared.DTOs.Users
 @using BL_Inventory.Shared.DTOs.Assets
+@using BL_Inventory.Shared.DTOs.Maintenance
 
 @inject IAddressService AddressService
 @inject IAuthService AuthService
 @inject IUserService UserService
 @inject IAssetService AssetService
+@inject IMaintenanceService MaintenanceService
 @inject ToastService ToastService
 @inject NavigationManager Navigation
 @inject IJSRuntime JS

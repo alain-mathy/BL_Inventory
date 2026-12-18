@@ -1,0 +1,330 @@
+﻿@page "/manage/tickets"
+@attribute [Authorize(Roles = $"{nameof(UserRole.Admin)},{nameof(UserRole.Manager)}")]
+@rendermode @(new InteractiveAutoRenderMode(prerender: false))
+
+<PageTitle>Manage Maintenance Tickets - BL Inventory</PageTitle>
+
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h2 class="fw-bold mb-1">
+                <i class="bi bi-wrench-adjustable-circle text-primary me-2"></i>All Maintenance Tickets
+            </h2>
+            <p class="text-muted mb-0">Track fleet repairs, maintenance costs, and ticket resolutions</p>
+        </div>
+
+        <div class="d-flex gap-2">
+            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="LoadDataAsync" disabled="@_isLoading">
+                <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" @onclick="OpenCreateModal">
+                <i class="bi bi-plus-lg me-1"></i>New Ticket
+            </button>
+        </div>
+    </div>
+
+    <!-- Filters -->
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold text-muted">Search</label>
+                    <input type="text" class="form-control" placeholder="Search by tag, asset name, reporter, or description..."
+                           @bind="_searchTerm" @bind:event="oninput" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold text-muted">Status</label>
+                    <select class="form-select" @bind="_statusFilter">
+                        <option value="open">Open Tickets Only</option>
+                        <option value="resolved">Resolved Only</option>
+                        <option value="all">All Tickets</option>
+                    </select>
+                </div>
+                <div class="col-md-2 text-md-end">
+                    <span class="badge bg-light text-dark border py-2 px-3">@FilteredTickets.Count() ticket(s)</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- QuickGrid -->
+    <div class="card shadow-sm border-0">
+        <div class="card-body p-0">
+            @if (_isLoading)
+            {
+                <div class="text-center py-5">
+                    <div class="spinner-border text-primary" role="status"></div>
+                </div>
+            }
+            else if (!FilteredTickets.Any())
+            {
+                <div class="text-center py-5 text-muted">No maintenance tickets match your filters.</div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <QuickGrid Items="@FilteredTickets" Pagination="@_pagination" Class="table table-hover align-middle mb-0">
+                        <PropertyColumn Property="@(t => t.Id)" Title="#" Sortable="true" />
+
+                        <TemplateColumn Title="Asset" SortBy="@(GridSort<MaintenanceTicketDto>.ByAscending(t => t.AssetTag))">
+                            <div class="fw-bold text-primary">@context.AssetTag</div>
+                            <div class="small text-muted">@context.AssetName</div>
+                        </TemplateColumn>
+
+                        <PropertyColumn Property="@(t => t.IssueDescription)" Title="Issue" />
+
+                        <TemplateColumn Title="Reported By" SortBy="@(GridSort<MaintenanceTicketDto>.ByAscending(t => t.ReportedByUserName))">
+                            <div class="small fw-semibold">@context.ReportedByUserName</div>
+                            <div class="small text-muted">@context.ReportedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</div>
+                        </TemplateColumn>
+
+                        <TemplateColumn Title="Cost" SortBy="@(GridSort<MaintenanceTicketDto>.ByDescending(t => t.RepairCost))" Align="Align.End">
+                            @(context.RepairCost.HasValue ? $"{context.RepairCost.Value:N2} €" : "-")
+                        </TemplateColumn>
+
+                        <TemplateColumn Title="Status" SortBy="@(GridSort<MaintenanceTicketDto>.ByAscending(t => t.IsResolved))">
+                            @if (context.IsResolved)
+                            {
+                                <span class="badge bg-success">Resolved</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-warning text-dark">Open</span>
+                            }
+                        </TemplateColumn>
+
+                        <TemplateColumn Title="Actions" Align="Align.End">
+                            @if (!context.IsResolved)
+                            {
+                                <button type="button" class="btn btn-outline-success btn-sm" @onclick="() => OpenResolveModal(context)">
+                                    <i class="bi bi-check2-circle me-1"></i>Resolve
+                                </button>
+                            }
+                            else
+                            {
+                                <span class="small text-muted" title="@context.ResolutionNotes">
+                                    Closed @context.ResolvedAt?.ToLocalTime().ToString("dd/MM/yy")
+                                </span>
+                            }
+                        </TemplateColumn>
+                    </QuickGrid>
+                </div>
+
+                <div class="card-footer bg-white border-top py-2">
+                    <Paginator State="@_pagination" />
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Create Modal -->
+@if (_showCreateModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title"><i class="bi bi-tools me-2"></i>Create Maintenance Ticket</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="CloseModals"></button>
+                </div>
+                <EditForm Model="_createModel" OnValidSubmit="HandleCreateAsync">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label">Select Asset *</label>
+                            <InputSelect class="form-select" @bind-Value="_createModel.AssetId">
+                                <option value="0">-- Choose an asset --</option>
+                                @foreach (var a in _allAssets)
+                                {
+                                    <option value="@a.Id">@a.AssetTag - @a.Name (@a.Status)</option>
+                                }
+                            </InputSelect>
+                            <ValidationMessage For="@(() => _createModel.AssetId)" class="text-danger small" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Issue Description *</label>
+                            <InputTextArea class="form-control" rows="3" @bind-Value="_createModel.IssueDescription" />
+                            <ValidationMessage For="@(() => _createModel.IssueDescription)" class="text-danger small" />
+                        </div>
+                        <div class="form-check">
+                            <InputCheckbox id="mgrSetMaint" class="form-check-input" @bind-Value="_createModel.SetAssetInMaintenance" />
+                            <label class="form-check-label small" for="mgrSetMaint">Set asset status to In Maintenance</label>
+                        </div>
+                    </div>
+                    <div class="modal-footer bg-light">
+                        <button type="button" class="btn btn-secondary" @onclick="CloseModals" disabled="@_isSubmitting">Cancel</button>
+                        <button type="submit" class="btn btn-primary" disabled="@_isSubmitting">Create Ticket</button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Resolve Modal -->
+@if (_ticketToResolve is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header bg-success text-white">
+                    <h5 class="modal-title"><i class="bi bi-check2-circle me-2"></i>Resolve Ticket #@_ticketToResolve.Id</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="CloseModals"></button>
+                </div>
+                <EditForm Model="_resolveModel" OnValidSubmit="HandleResolveAsync">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body">
+                        <p class="small text-muted mb-3">
+                            <strong>@_ticketToResolve.AssetTag (@_ticketToResolve.AssetName):</strong> @_ticketToResolve.IssueDescription
+                        </p>
+
+                        <div class="mb-3">
+                            <label class="form-label">Resolution Notes *</label>
+                            <InputTextArea class="form-control" rows="3" @bind-Value="_resolveModel.ResolutionNotes"
+                                           placeholder="Replaced battery, reinstalled OS, tested hardware..." />
+                            <ValidationMessage For="@(() => _resolveModel.ResolutionNotes)" class="text-danger small" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Repair Cost (€) <span class="text-muted small">(Optional)</span></label>
+                            <InputNumber class="form-control" @bind-Value="_resolveModel.RepairCost" />
+                            <ValidationMessage For="@(() => _resolveModel.RepairCost)" class="text-danger small" />
+                        </div>
+
+                        <div class="form-check">
+                            <InputCheckbox id="restoreAvail" class="form-check-input" @bind-Value="_resolveModel.RestoreAssetAvailability" />
+                            <label class="form-check-label small" for="restoreAvail">
+                                Restore asset status (Available or Assigned)
+                            </label>
+                        </div>
+                    </div>
+                    <div class="modal-footer bg-light">
+                        <button type="button" class="btn btn-secondary" @onclick="CloseModals" disabled="@_isSubmitting">Cancel</button>
+                        <button type="submit" class="btn btn-success" disabled="@_isSubmitting">Confirm Resolution</button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<MaintenanceTicketDto> _tickets = [];
+    private List<AssetListDto> _allAssets = [];
+    private readonly PaginationState _pagination = new() { ItemsPerPage = 10 };
+
+    private bool _isLoading = true;
+    private bool _isSubmitting;
+    private string _searchTerm = string.Empty;
+    private string _statusFilter = "open";
+
+    private bool _showCreateModal;
+    private CreateTicketRequestDto _createModel = new();
+
+    private MaintenanceTicketDto? _ticketToResolve;
+    private ResolveTicketRequestDto _resolveModel = new();
+
+    private IQueryable<MaintenanceTicketDto> FilteredTickets => _tickets
+        .Where(t => _statusFilter switch
+        {
+            "open" => !t.IsResolved,
+            "resolved" => t.IsResolved,
+            _ => true
+        })
+        .Where(t => string.IsNullOrWhiteSpace(_searchTerm)
+                 || t.AssetTag.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase)
+                 || t.AssetName.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase)
+                 || t.ReportedByUserName.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase)
+                 || t.IssueDescription.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase))
+        .AsQueryable();
+
+    protected override async Task OnInitializedAsync() => await LoadDataAsync();
+
+    private async Task LoadDataAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            var ticketsRes = await MaintenanceService.GetAllTicketsAsync();
+            if (ticketsRes.Success && ticketsRes.Data is not null)
+                _tickets = ticketsRes.Data;
+
+            var assetsRes = await AssetService.GetAllAssetsAsync(includeDeleted: false);
+            if (assetsRes.Success && assetsRes.Data is not null)
+                _allAssets = assetsRes.Data;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void OpenCreateModal()
+    {
+        _createModel = new CreateTicketRequestDto { SetAssetInMaintenance = true };
+        _showCreateModal = true;
+    }
+
+    private void OpenResolveModal(MaintenanceTicketDto ticket)
+    {
+        _ticketToResolve = ticket;
+        _resolveModel = new ResolveTicketRequestDto
+        {
+            TicketId = ticket.Id,
+            RestoreAssetAvailability = true
+        };
+    }
+
+    private void CloseModals()
+    {
+        _showCreateModal = false;
+        _ticketToResolve = null;
+    }
+
+    private async Task HandleCreateAsync()
+    {
+        _isSubmitting = true;
+        try
+        {
+            var res = await MaintenanceService.CreateTicketAsync(_createModel);
+            if (res.Success)
+            {
+                ToastService.ShowSuccess(res.Message);
+                CloseModals();
+                await LoadDataAsync();
+            }
+            else
+            {
+                ToastService.ShowError(res.Message);
+            }
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task HandleResolveAsync()
+    {
+        _isSubmitting = true;
+        try
+        {
+            var res = await MaintenanceService.ResolveTicketAsync(_resolveModel);
+            if (res.Success)
+            {
+                ToastService.ShowSuccess(res.Message);
+                CloseModals();
+                await LoadDataAsync();
+            }
+            else
+            {
+                ToastService.ShowError(res.Message);
+            }
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+}

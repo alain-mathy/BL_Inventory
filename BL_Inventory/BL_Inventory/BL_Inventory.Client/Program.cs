@@ -18,5 +18,6 @@ builder.Services.AddScoped<IAddressService, ClientAddressService>();
 builder.Services.AddScoped<IAuthService, ClientAuthService>();
 builder.Services.AddScoped<IUserService, ClientUserService>();
 builder.Services.AddScoped<IAssetService, ClientAssetService>();
+builder.Services.AddScoped<IMaintenanceService, ClientMaintenanceService>();
 
 await builder.Build().RunAsync();

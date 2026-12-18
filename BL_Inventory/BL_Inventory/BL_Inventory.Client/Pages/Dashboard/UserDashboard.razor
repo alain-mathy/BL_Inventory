@@ -1,0 +1,116 @@
+﻿
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+    <div>
+        <h2 class="fw-bold mb-1">
+            <i class="bi bi-house-door-fill text-primary me-2"></i>Welcome@(string.IsNullOrWhiteSpace(UserName) ? "" : $", {UserName}")
+        </h2>
+        <p class="text-muted mb-0">Your personal IT workspace, assigned equipment, and support requests</p>
+    </div>
+
+    <div class="d-flex gap-2">
+        <a href="/catalog" class="btn btn-outline-primary btn-sm">
+            <i class="bi bi-search me-1"></i>Browse Catalog
+        </a>
+        @if (IsAuthenticated)
+        {
+            <a href="/my-tickets" class="btn btn-primary btn-sm">
+                <i class="bi bi-tools me-1"></i>Report an Issue
+            </a>
+        }
+    </div>
+</div>
+
+@if (!IsAuthenticated)
+{
+    <div class="card shadow-sm border-0 mb-4 bg-light">
+        <div class="card-body p-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <h5 class="fw-bold mb-1">Sign in to access your assigned hardware</h5>
+                <p class="text-muted mb-0">View your laptops, monitors, warranty status, or submit an IT support ticket.</p>
+            </div>
+            <div class="d-flex gap-2">
+                <a href="/login" class="btn btn-primary">Sign In</a>
+                <a href="/register" class="btn btn-outline-secondary">Create Account</a>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <!-- Personal KPI Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-md-4">
+            <div class="card shadow-sm border-0 h-100 border-start border-primary border-4">
+                <div class="card-body">
+                    <div class="text-muted small fw-semibold text-uppercase">My Assigned Equipment</div>
+                    <div class="fs-2 fw-bold mt-1">@MyAssets.Count</div>
+                    <a href="/my-assets" class="small text-decoration-none">View all my assets &rarr;</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="card shadow-sm border-0 h-100 border-start border-warning border-4">
+                <div class="card-body">
+                    <div class="text-muted small fw-semibold text-uppercase">My Open Tickets</div>
+                    <div class="fs-2 fw-bold mt-1">@MyOpenTicketsCount</div>
+                    <a href="/my-tickets" class="small text-decoration-none">Track my tickets &rarr;</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="card shadow-sm border-0 h-100 border-start border-success border-4">
+                <div class="card-body">
+                    <div class="text-muted small fw-semibold text-uppercase">Available in Stock</div>
+                    <div class="fs-2 fw-bold mt-1">@AvailableStockCount</div>
+                    <a href="/catalog" class="small text-decoration-none">Explore catalog &rarr;</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick List of Assigned Devices -->
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+            <h5 class="fw-bold mb-0"><i class="bi bi-laptop text-primary me-2"></i>My Current Hardware</h5>
+            <a href="/my-assets" class="btn btn-outline-secondary btn-sm">Details</a>
+        </div>
+        <div class="card-body">
+            @if (!MyAssets.Any())
+            {
+                <p class="text-muted mb-0">You have no hardware assigned to your account right now.</p>
+            }
+            else
+            {
+                <div class="row g-3">
+                    @foreach (var asset in MyAssets)
+                    {
+                        <div class="col-md-6 col-lg-4">
+                            <div class="border rounded p-3 h-100 bg-light bg-opacity-50">
+                                <div class="d-flex justify-content-between align-items-start mb-1">
+                                    <span class="badge bg-primary">@asset.AssetTag</span>
+                                    <span class="badge bg-secondary">@asset.Category</span>
+                                </div>
+                                <h6 class="fw-bold mt-2 mb-1">@asset.Name</h6>
+                                <div class="small text-muted mb-2">@asset.Brand @asset.Model · S/N: @asset.SerialNumber</div>
+                                @if (!string.IsNullOrWhiteSpace(asset.Specifications))
+                                {
+                                    <div class="small text-secondary">@asset.Specifications</div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsAuthenticated { get; set; }
+    [Parameter] public string? UserName { get; set; }
+    [Parameter] public List<AssetListDto> MyAssets { get; set; } = [];
+    [Parameter] public int MyOpenTicketsCount { get; set; }
+    [Parameter] public int AvailableStockCount { get; set; }
+}

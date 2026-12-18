@@ -1,0 +1,80 @@
+﻿@page "/"
+@using BL_Inventory.Client.Pages.Dashboard
+@rendermode @(new InteractiveAutoRenderMode(prerender: false))
+
+<PageTitle>Dashboard - BL Inventory</PageTitle>
+
+<div class="container-fluid py-3">
+    @if (_isLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status"></div>
+            <p class="text-muted mt-2 mb-0">Loading workspace...</p>
+        </div>
+    }
+    else if (_isManagerOrAdmin)
+    {
+        <ManagerDashboard Stats="_stats" />
+    }
+    else
+    {
+        <UserDashboard IsAuthenticated="_isAuthenticated"
+                       UserName="@_userName"
+                       MyAssets="_myAssets"
+                       MyOpenTicketsCount="_myOpenTicketsCount"
+                       AvailableStockCount="_stats.AvailableAssets" />
+    }
+</div>
+
+@code {
+    private bool _isLoading = true;
+    private bool _isAuthenticated;
+    private bool _isManagerOrAdmin;
+    private string? _userName;
+
+    private DashboardStatsDto _stats = new();
+    private List<AssetListDto> _myAssets = [];
+    private int _myOpenTicketsCount;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var user = authState.User;
+
+            _isAuthenticated = user.Identity?.IsAuthenticated == true;
+            _userName = user.FindFirst(ClaimTypes.GivenName)?.Value ?? user.Identity?.Name;
+            _isManagerOrAdmin = user.IsInRole(nameof(UserRole.Admin)) || user.IsInRole(nameof(UserRole.Manager));
+
+            var statsRes = await MaintenanceService.GetDashboardStatsAsync();
+            if (statsRes.Success && statsRes.Data is not null)
+            {
+                _stats = statsRes.Data;
+            }
+
+            if (_isAuthenticated && !_isManagerOrAdmin)
+            {
+                var assetsRes = await AssetService.GetMyAssignedAssetsAsync();
+                if (assetsRes.Success && assetsRes.Data is not null)
+                {
+                    _myAssets = assetsRes.Data;
+                }
+
+                var ticketsRes = await MaintenanceService.GetMyTicketsAsync();
+                if (ticketsRes.Success && ticketsRes.Data is not null)
+                {
+                    _myOpenTicketsCount = ticketsRes.Data.Count(t => !t.IsResolved);
+                }
+            }
+        }
+        catch
+        {
+            ToastService.ShowError("Failed to load dashboard data.");
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+}
