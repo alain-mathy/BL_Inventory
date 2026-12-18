@@ -1,0 +1,136 @@
+﻿@page "/manage/assignments"
+@attribute [Authorize(Roles = $"{nameof(UserRole.Admin)},{nameof(UserRole.Manager)}")]
+@rendermode @(new InteractiveAutoRenderMode(prerender: false))
+@inject ToastService ToastService
+
+<PageTitle>Assignment History - BL Inventory</PageTitle>
+
+<div class="container-fluid py-3">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2 class="fw-bold mb-1">
+                <i class="bi bi-clock-history text-primary me-2"></i>Assignment Audit Trail
+            </h2>
+            <p class="text-muted mb-0">Complete chronological log of all hardware movements</p>
+        </div>
+        <button type="button" class="btn btn-outline-primary btn-sm" @onclick="LoadHistoryAsync" disabled="@_isLoading">
+            <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+        </button>
+    </div>
+
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold text-muted">Search</label>
+                    <input type="text" class="form-control" placeholder="Search by tag, asset name, employee, or manager..."
+                           @bind="_searchTerm" @bind:event="oninput" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold text-muted">Action Type</label>
+                    <select class="form-select" @bind="_actionFilter">
+                        <option value="">All Actions</option>
+                        @foreach (var act in Enum.GetValues<AssignmentAction>())
+                        {
+                            <option value="@act">@act</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2 text-md-end">
+                    <span class="badge bg-light text-dark border py-2 px-3">@FilteredLogs.Count() log(s)</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-body p-0">
+            @if (_isLoading)
+            {
+                <div class="text-center py-5">
+                    <div class="spinner-border text-primary" role="status"></div>
+                </div>
+            }
+            else if (!FilteredLogs.Any())
+            {
+                <div class="text-center py-5 text-muted">No audit logs found.</div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <QuickGrid Items="@FilteredLogs" Pagination="@_pagination" Class="table table-hover align-middle mb-0">
+                        <TemplateColumn Title="Date" SortBy="@(GridSort<AssignmentHistoryDto>.ByDescending(h => h.ActionDate))">
+                            <span class="small">@context.ActionDate.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+                        </TemplateColumn>
+
+                        <TemplateColumn Title="Action" SortBy="@(GridSort<AssignmentHistoryDto>.ByAscending(h => h.Action))">
+                            <span class="badge @GetActionBadgeClass(context.Action)">@context.Action</span>
+                        </TemplateColumn>
+
+                        <TemplateColumn Title="Asset" SortBy="@(GridSort<AssignmentHistoryDto>.ByAscending(h => h.AssetTag))">
+                            <span class="fw-bold text-primary me-1">@context.AssetTag</span>
+                            <span class="small">@context.AssetName</span>
+                        </TemplateColumn>
+
+                        <TemplateColumn Title="Employee" SortBy="@(GridSort<AssignmentHistoryDto>.ByAscending(h => h.TargetUserName))">
+                            @(context.TargetUserName ?? "-")
+                        </TemplateColumn>
+
+                        <PropertyColumn Property="@(h => h.PerformedByUserName)" Title="Performed By" Sortable="true" />
+
+                        <PropertyColumn Property="@(h => h.Notes)" Title="Notes" />
+                    </QuickGrid>
+                </div>
+                <div class="card-footer bg-white border-top py-2">
+                    <Paginator State="@_pagination" />
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<AssignmentHistoryDto> _logs = [];
+    private readonly PaginationState _pagination = new() { ItemsPerPage = 15 };
+    private bool _isLoading = true;
+    private string _searchTerm = string.Empty;
+    private string _actionFilter = string.Empty;
+
+    private IQueryable<AssignmentHistoryDto> FilteredLogs => _logs
+        .Where(h => string.IsNullOrWhiteSpace(_actionFilter) || h.Action.ToString() == _actionFilter)
+        .Where(h => string.IsNullOrWhiteSpace(_searchTerm)
+                 || h.AssetTag.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase)
+                 || h.AssetName.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase)
+                 || h.PerformedByUserName.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase)
+                 || (h.TargetUserName?.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase) ?? false))
+        .AsQueryable();
+
+    protected override async Task OnInitializedAsync() => await LoadHistoryAsync();
+
+    private async Task LoadHistoryAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            var res = await AssetService.GetAssignmentHistoriesAsync();
+            if (res.Success && res.Data is not null)
+                _logs = res.Data;
+            else
+                ToastService.ShowError(res.Message);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private static string GetActionBadgeClass(AssignmentAction action) => action switch
+    {
+        AssignmentAction.Assigned => "bg-success",
+        AssignmentAction.Returned => "bg-info text-dark",
+        AssignmentAction.SentToMaintenance => "bg-warning text-dark",
+        AssignmentAction.RestoredFromMaintenance => "bg-primary",
+        AssignmentAction.Retired => "bg-secondary",
+        _ => "bg-secondary"
+    };
+}

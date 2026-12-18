@@ -1,0 +1,155 @@
+﻿@page "/catalog"
+@rendermode @(new InteractiveAutoRenderMode(prerender: false))
+
+<PageTitle>Asset Catalog - BL Inventory</PageTitle>
+
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h2 class="fw-bold mb-1">
+                <i class="bi bi-search text-primary me-2"></i>IT Asset Catalog
+            </h2>
+            <p class="text-muted mb-0">Browse available hardware, specifications, and current stock status</p>
+        </div>
+
+        <button type="button" class="btn btn-outline-primary btn-sm" @onclick="LoadAssetsAsync" disabled="@_isLoading">
+            <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+        </button>
+    </div>
+
+    <!-- Filters Bar -->
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-5">
+                    <label class="form-label small fw-semibold text-muted">Search</label>
+                    <input type="text" class="form-control" placeholder="Search by name, brand, model, or specs..."
+                           @bind="_searchTerm" @bind:event="oninput" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold text-muted">Category</label>
+                    <select class="form-select" @bind="_categoryFilter">
+                        <option value="">All Categories</option>
+                        @foreach (var cat in Enum.GetValues<AssetCategory>())
+                        {
+                            <option value="@cat">@cat</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="col-md-2">
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="onlyAvailable" @bind="_onlyAvailable" />
+                        <label class="form-check-label small fw-semibold" for="onlyAvailable">
+                            Available only
+                        </label>
+                    </div>
+                </div>
+
+                <div class="col-md-2 text-md-end">
+                    <span class="badge bg-light text-dark border py-2 px-3">
+                        @FilteredAssets.Count() item(s)
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- QuickGrid -->
+    <div class="card shadow-sm border-0">
+        <div class="card-body p-0">
+            @if (_isLoading)
+            {
+                <div class="text-center py-5">
+                    <div class="spinner-border text-primary" role="status"></div>
+                    <p class="text-muted mt-2 mb-0">Loading catalog...</p>
+                </div>
+            }
+            else if (!FilteredAssets.Any())
+            {
+                <div class="text-center py-5">
+                    <i class="bi bi-inbox text-muted fs-1"></i>
+                    <p class="text-muted mt-2 mb-0">No equipment matches your search criteria.</p>
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <QuickGrid Items="@FilteredAssets" Pagination="@_pagination" Class="table table-hover align-middle mb-0">
+                        <PropertyColumn Property="@(a => a.AssetTag)" Title="Tag" Sortable="true" Class="fw-bold text-primary" />
+
+                        <TemplateColumn Title="Equipment" SortBy="@(GridSort<AssetListDto>.ByAscending(a => a.Name))">
+                            <div class="fw-semibold">@context.Name</div>
+                            <div class="small text-muted">@context.Brand @context.Model</div>
+                        </TemplateColumn>
+
+                        <PropertyColumn Property="@(a => a.Category)" Title="Category" Sortable="true" />
+
+                        <TemplateColumn Title="Specifications">
+                            <span class="small text-muted">@(context.Specifications ?? "-")</span>
+                        </TemplateColumn>
+
+                        <TemplateColumn Title="Availability" SortBy="@(GridSort<AssetListDto>.ByAscending(a => a.Status))">
+                            <span class="badge @GetStatusBadgeClass(context.Status)">@context.Status</span>
+                        </TemplateColumn>
+                    </QuickGrid>
+                </div>
+
+                <div class="card-footer bg-white border-top py-2">
+                    <Paginator State="@_pagination" />
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<AssetListDto> _assets = [];
+    private readonly PaginationState _pagination = new() { ItemsPerPage = 12 };
+
+    private bool _isLoading = true;
+    private string _searchTerm = string.Empty;
+    private string _categoryFilter = string.Empty;
+    private bool _onlyAvailable;
+
+    private IQueryable<AssetListDto> FilteredAssets => _assets
+        .Where(a => !_onlyAvailable || a.Status == AssetStatus.Available)
+        .Where(a => string.IsNullOrWhiteSpace(_categoryFilter) || a.Category.ToString() == _categoryFilter)
+        .Where(a => string.IsNullOrWhiteSpace(_searchTerm)
+                 || a.AssetTag.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase)
+                 || a.Name.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase)
+                 || a.Brand.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase)
+                 || (a.Model?.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase) ?? false)
+                 || (a.Specifications?.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase) ?? false))
+        .AsQueryable();
+
+    protected override async Task OnInitializedAsync() => await LoadAssetsAsync();
+
+    private async Task LoadAssetsAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            var res = await AssetService.GetAllAssetsAsync(includeDeleted: false);
+            if (res.Success && res.Data is not null)
+                _assets = res.Data;
+            else
+                ToastService.ShowError(res.Message);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private static string GetStatusBadgeClass(AssetStatus status) => status switch
+    {
+        AssetStatus.Available => "bg-success",
+        AssetStatus.Assigned => "bg-primary",
+        AssetStatus.InMaintenance => "bg-warning text-dark",
+        AssetStatus.Retired => "bg-secondary",
+        AssetStatus.LostOrStolen => "bg-danger",
+        _ => "bg-secondary"
+    };
+}

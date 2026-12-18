@@ -1,0 +1,564 @@
+﻿@page "/manage/assets"
+@attribute [Authorize(Roles = $"{nameof(UserRole.Admin)},{nameof(UserRole.Manager)}")]
+@rendermode @(new InteractiveAutoRenderMode(prerender: false))
+
+@using BL_Inventory.Shared.DTOs.Assets
+@using BL_Inventory.Shared.DTOs.Users
+@using BL_Inventory.Shared.Enums
+@using Microsoft.AspNetCore.Components.QuickGrid
+
+@inject IAssetService AssetService
+@inject IUserService UserService
+@inject ToastService ToastService
+
+<PageTitle>Manage Assets - BL Inventory</PageTitle>
+
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h2 class="fw-bold mb-1">
+                <i class="bi bi-pc-display-horizontal text-primary me-2"></i>Manage IT Assets
+            </h2>
+            <p class="text-muted mb-0">Register equipment, track warranties, and assign hardware to staff</p>
+        </div>
+
+        <div class="d-flex gap-2">
+            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="LoadDataAsync" disabled="@_isLoading">
+                <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" @onclick="OpenCreateModal">
+                <i class="bi bi-plus-lg me-1"></i>New Asset
+            </button>
+        </div>
+    </div>
+
+    <!-- Filters Bar -->
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold text-muted">Search</label>
+                    <input type="text" class="form-control" placeholder="Tag, serial, name, brand, assignee..."
+                           @bind="_searchTerm" @bind:event="oninput" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold text-muted">Category</label>
+                    <select class="form-select" @bind="_categoryFilter">
+                        <option value="">All Categories</option>
+                        @foreach (var cat in Enum.GetValues<AssetCategory>())
+                        {
+                            <option value="@cat">@cat</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold text-muted">Status</label>
+                    <select class="form-select" @bind="_statusFilter">
+                        <option value="">All Active Assets</option>
+                        @foreach (var st in Enum.GetValues<AssetStatus>())
+                        {
+                            <option value="@st">@st</option>
+                        }
+                        <option value="ARCHIVED">Archived (Retired)</option>
+                    </select>
+                </div>
+
+                <div class="col-md-2 text-md-end">
+                    <span class="badge bg-light text-dark border py-2 px-3">
+                        @FilteredAssets.Count() asset(s)
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- QuickGrid -->
+    <div class="card shadow-sm border-0">
+        <div class="card-body p-0">
+            @if (_isLoading)
+            {
+                <div class="text-center py-5">
+                    <div class="spinner-border text-primary" role="status"></div>
+                    <p class="text-muted mt-2 mb-0">Loading inventory...</p>
+                </div>
+            }
+            else if (!FilteredAssets.Any())
+            {
+                <div class="text-center py-5">
+                    <i class="bi bi-inbox text-muted fs-1"></i>
+                    <p class="text-muted mt-2 mb-0">No assets match your current filters.</p>
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <QuickGrid Items="@FilteredAssets" Pagination="@_pagination" Class="table table-hover align-middle mb-0">
+                        <TemplateColumn Title="Tag / Serial" SortBy="@(GridSort<AssetListDto>.ByAscending(a => a.AssetTag))">
+                            <div class="fw-bold text-primary">@context.AssetTag</div>
+                            <div class="small text-muted font-monospace">@context.SerialNumber</div>
+                        </TemplateColumn>
+
+                        <TemplateColumn Title="Equipment" SortBy="@(GridSort<AssetListDto>.ByAscending(a => a.Name))">
+                            <div class="fw-semibold @(context.IsDeleted ? "text-decoration-line-through text-muted" : "")">@context.Name</div>
+                            <div class="small text-muted">@context.Brand @context.Model</div>
+                        </TemplateColumn>
+
+                        <PropertyColumn Property="@(a => a.Category)" Title="Category" Sortable="true" />
+
+                        <TemplateColumn Title="Status" SortBy="@(GridSort<AssetListDto>.ByAscending(a => a.Status))">
+                            <span class="badge @GetStatusBadgeClass(context.Status)">@context.Status</span>
+                        </TemplateColumn>
+
+                        <TemplateColumn Title="Assigned To" SortBy="@(GridSort<AssetListDto>.ByAscending(a => a.AssignedToUserName))">
+                            @if (!string.IsNullOrEmpty(context.AssignedToUserName))
+                            {
+                                <div class="fw-semibold small">@context.AssignedToUserName</div>
+                                <div class="small text-muted">@context.AssignedToUserEmail</div>
+                            }
+                            else
+                            {
+                                <span class="text-muted small fst-italic">In stock</span>
+                            }
+                        </TemplateColumn>
+
+                        <TemplateColumn Title="Actions" Align="Align.End">
+                            <div class="btn-group btn-group-sm">
+                                @if (!context.IsDeleted)
+                                {
+                                    @if (context.Status == AssetStatus.Available)
+                                    {
+                                        <button type="button" class="btn btn-outline-success" title="Assign to User"
+                                                @onclick="() => OpenAssignModal(context)">
+                                            <i class="bi bi-person-plus"></i>
+                                        </button>
+                                    }
+                                    else if (context.Status == AssetStatus.Assigned)
+                                    {
+                                        <button type="button" class="btn btn-outline-warning" title="Return Asset"
+                                                @onclick="() => OpenReturnModal(context)">
+                                            <i class="bi bi-box-arrow-in-left"></i>
+                                        </button>
+                                    }
+
+                                    <button type="button" class="btn btn-outline-primary" title="Edit"
+                                            @onclick="() => OpenEditModalAsync(context.Id)">
+                                        <i class="bi bi-pencil"></i>
+                                    </button>
+
+                                    @if (context.AssignedToUserId is null)
+                                    {
+                                        <button type="button" class="btn btn-outline-danger" title="Archive"
+                                                @onclick="() => HandleArchiveAsync(context)">
+                                            <i class="bi bi-archive"></i>
+                                        </button>
+                                    }
+                                }
+                                else
+                                {
+                                    <button type="button" class="btn btn-outline-success" title="Restore"
+                                            @onclick="() => HandleRestoreAsync(context)">
+                                        <i class="bi bi-arrow-counterclockwise me-1"></i>Restore
+                                    </button>
+                                }
+                            </div>
+                        </TemplateColumn>
+                    </QuickGrid>
+                </div>
+
+                <div class="card-footer bg-white border-top py-2">
+                    <Paginator State="@_pagination" />
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- 1. Create / Edit Modal -->
+@if (_showFormModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title">
+                        <i class="bi bi-pc-display me-2"></i>@(_formModel.Id == 0 ? "Register New Asset" : $"Edit Asset: {_formModel.AssetTag}")
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="CloseModals"></button>
+                </div>
+                <EditForm Model="_formModel" OnValidSubmit="HandleSaveAssetAsync">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body">
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <label class="form-label">Asset Tag *</label>
+                                <InputText class="form-control" @bind-Value="_formModel.AssetTag" placeholder="IT-LAP-001" />
+                                <ValidationMessage For="@(() => _formModel.AssetTag)" class="text-danger small" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Serial Number *</label>
+                                <InputText class="form-control" @bind-Value="_formModel.SerialNumber" placeholder="SN12345678" />
+                                <ValidationMessage For="@(() => _formModel.SerialNumber)" class="text-danger small" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Category *</label>
+                                <InputSelect class="form-select" @bind-Value="_formModel.Category">
+                                    @foreach (var cat in Enum.GetValues<AssetCategory>())
+                                    {
+                                        <option value="@cat">@cat</option>
+                                    }
+                                </InputSelect>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-label">Asset Name *</label>
+                                <InputText class="form-control" @bind-Value="_formModel.Name" placeholder="MacBook Pro 16" />
+                                <ValidationMessage For="@(() => _formModel.Name)" class="text-danger small" />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">Brand *</label>
+                                <InputText class="form-control" @bind-Value="_formModel.Brand" placeholder="Apple" />
+                                <ValidationMessage For="@(() => _formModel.Brand)" class="text-danger small" />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">Model</label>
+                                <InputText class="form-control" @bind-Value="_formModel.Model" placeholder="M3 Pro" />
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label">Specifications</label>
+                                <InputText class="form-control" @bind-Value="_formModel.Specifications" placeholder="32GB RAM, 1TB SSD, QWERTY" />
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label">Purchase Date *</label>
+                                <InputDate class="form-control" @bind-Value="_formModel.PurchaseDate" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Purchase Price (€) *</label>
+                                <InputNumber class="form-control" @bind-Value="_formModel.PurchasePrice" />
+                                <ValidationMessage For="@(() => _formModel.PurchasePrice)" class="text-danger small" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Warranty Expiration</label>
+                                <InputDate class="form-control" @bind-Value="_formModel.WarrantyExpirationDate" />
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label">Notes</label>
+                                <InputTextArea class="form-control" rows="2" @bind-Value="_formModel.Notes" />
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer bg-light">
+                        <button type="button" class="btn btn-secondary" @onclick="CloseModals" disabled="@_isSubmitting">Cancel</button>
+                        <button type="submit" class="btn btn-primary" disabled="@_isSubmitting">
+                            @if (_isSubmitting)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                            }
+                            Save Asset
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- 2. Assign Modal -->
+@if (_assetToAssign is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header bg-success text-white">
+                    <h5 class="modal-title"><i class="bi bi-person-plus-fill me-2"></i>Assign @_assetToAssign.AssetTag</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="CloseModals"></button>
+                </div>
+                <EditForm Model="_assignModel" OnValidSubmit="HandleAssignSubmitAsync">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body">
+                        <p class="small text-muted mb-3">
+                            Assigning <strong>@_assetToAssign.Name</strong> (@_assetToAssign.SerialNumber)
+                        </p>
+
+                        <div class="mb-3">
+                            <label class="form-label">Select Employee *</label>
+                            <InputSelect class="form-select" @bind-Value="_assignModel.TargetUserId">
+                                <option value="0">-- Choose an active user --</option>
+                                @foreach (var u in _activeUsers)
+                                {
+                                    <option value="@u.Id">@u.FullName (@u.Email)</option>
+                                }
+                            </InputSelect>
+                            <ValidationMessage For="@(() => _assignModel.TargetUserId)" class="text-danger small" />
+                        </div>
+
+                        <div class="mb-0">
+                            <label class="form-label">Assignment Notes</label>
+                            <InputTextArea class="form-control" rows="2" @bind-Value="_assignModel.Notes" placeholder="Charger included, bag provided..." />
+                        </div>
+                    </div>
+                    <div class="modal-footer bg-light">
+                        <button type="button" class="btn btn-secondary" @onclick="CloseModals" disabled="@_isSubmitting">Cancel</button>
+                        <button type="submit" class="btn btn-success" disabled="@_isSubmitting">
+                            @if (_isSubmitting)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                            }
+                            Confirm Assignment
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Return Modal -->
+@if (_assetToReturn is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header bg-warning text-dark">
+                    <h5 class="modal-title"><i class="bi bi-box-arrow-in-left me-2"></i>Return @_assetToReturn.AssetTag</h5>
+                    <button type="button" class="btn-close" @onclick="CloseModals"></button>
+                </div>
+                <EditForm Model="_returnModel" OnValidSubmit="HandleReturnSubmitAsync">
+                    <div class="modal-body">
+                        <p class="small text-muted mb-3">
+                            Returning <strong>@_assetToReturn.Name</strong> from <strong>@_assetToReturn.AssignedToUserName</strong>.
+                        </p>
+
+                        <div class="mb-3">
+                            <label class="form-label">Post-Return Status *</label>
+                            <InputSelect class="form-select" @bind-Value="_returnModel.NewStatus">
+                                <option value="@AssetStatus.Available">Available (Ready for stock)</option>
+                                <option value="@AssetStatus.InMaintenance">In Maintenance (Needs checkup/repair)</option>
+                                <option value="@AssetStatus.LostOrStolen">Lost or Stolen</option>
+                            </InputSelect>
+                        </div>
+
+                        <div class="mb-2">
+                            <label class="form-label">Return Condition / Notes</label>
+                            <InputTextArea class="form-control" rows="2" @bind-Value="_returnModel.Notes" placeholder="Good condition, screen wiped..." />
+                        </div>
+                    </div>
+                    <div class="modal-footer bg-light">
+                        <button type="button" class="btn btn-secondary" @onclick="CloseModals" disabled="@_isSubmitting">Cancel</button>
+                        <button type="submit" class="btn btn-warning" disabled="@_isSubmitting">Confirm Return</button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<AssetListDto> _assets = [];
+    private List<UserListDto> _activeUsers = [];
+    private readonly PaginationState _pagination = new() { ItemsPerPage = int.MaxValue };
+
+    private bool _isLoading = true;
+    private bool _isSubmitting;
+
+    private string _searchTerm = string.Empty;
+    private string _categoryFilter = string.Empty;
+    private string _statusFilter = string.Empty;
+
+    private bool _showFormModal;
+    private AssetFormDto _formModel = new();
+
+    private AssetListDto? _assetToAssign;
+    private AssignAssetRequestDto _assignModel = new();
+
+    private AssetListDto? _assetToReturn;
+    private ReturnAssetRequestDto _returnModel = new();
+
+    private IQueryable<AssetListDto> FilteredAssets => _assets
+        .Where(a => _statusFilter == "ARCHIVED" ? a.IsDeleted : !a.IsDeleted)
+        .Where(a => string.IsNullOrWhiteSpace(_statusFilter) || _statusFilter == "ARCHIVED" || a.Status.ToString() == _statusFilter)
+        .Where(a => string.IsNullOrWhiteSpace(_categoryFilter) || a.Category.ToString() == _categoryFilter)
+        .Where(a => string.IsNullOrWhiteSpace(_searchTerm)
+                 || a.AssetTag.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase)
+                 || a.SerialNumber.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase)
+                 || a.Name.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase)
+                 || a.Brand.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase)
+                 || (a.AssignedToUserName?.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase) ?? false))
+        .AsQueryable();
+
+    protected override async Task OnInitializedAsync() => await LoadDataAsync();
+
+    private async Task LoadDataAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            var assetsRes = await AssetService.GetAllAssetsAsync(includeDeleted: true);
+            if (assetsRes.Success && assetsRes.Data is not null)
+                _assets = assetsRes.Data;
+            else
+                ToastService.ShowError(assetsRes.Message);
+
+            var usersRes = await UserService.GetAllUsersAsync();
+            if (usersRes.Success && usersRes.Data is not null)
+                _activeUsers = usersRes.Data.Where(u => !u.IsDeleted).ToList();
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void OpenCreateModal()
+    {
+        _formModel = new AssetFormDto();
+        _showFormModal = true;
+    }
+
+    private async Task OpenEditModalAsync(int assetId)
+    {
+        var res = await AssetService.GetAssetByIdAsync(assetId);
+        if (res.Success && res.Data is not null)
+        {
+            _formModel = res.Data;
+            _showFormModal = true;
+        }
+        else
+        {
+            ToastService.ShowError(res.Message);
+        }
+    }
+
+    private void OpenAssignModal(AssetListDto asset)
+    {
+        _assetToAssign = asset;
+        _assignModel = new AssignAssetRequestDto { AssetId = asset.Id };
+    }
+
+    private void OpenReturnModal(AssetListDto asset)
+    {
+        _assetToReturn = asset;
+        _returnModel = new ReturnAssetRequestDto { AssetId = asset.Id, NewStatus = AssetStatus.Available };
+    }
+
+    private void CloseModals()
+    {
+        _showFormModal = false;
+        _assetToAssign = null;
+        _assetToReturn = null;
+    }
+
+    private async Task HandleSaveAssetAsync()
+    {
+        _isSubmitting = true;
+        try
+        {
+            var res = _formModel.Id == 0
+                ? await AssetService.CreateAssetAsync(_formModel)
+                : await AssetService.UpdateAssetAsync(_formModel);
+
+            if (res.Success)
+            {
+                ToastService.ShowSuccess(res.Message);
+                CloseModals();
+                await LoadDataAsync();
+            }
+            else
+            {
+                ToastService.ShowError(res.Message);
+            }
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task HandleAssignSubmitAsync()
+    {
+        _isSubmitting = true;
+        try
+        {
+            var res = await AssetService.AssignAssetAsync(_assignModel);
+            if (res.Success)
+            {
+                ToastService.ShowSuccess(res.Message);
+                CloseModals();
+                await LoadDataAsync();
+            }
+            else
+            {
+                ToastService.ShowError(res.Message);
+            }
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task HandleReturnSubmitAsync()
+    {
+        _isSubmitting = true;
+        try
+        {
+            var res = await AssetService.ReturnAssetAsync(_returnModel);
+            if (res.Success)
+            {
+                ToastService.ShowSuccess(res.Message);
+                CloseModals();
+                await LoadDataAsync();
+            }
+            else
+            {
+                ToastService.ShowError(res.Message);
+            }
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task HandleArchiveAsync(AssetListDto asset)
+    {
+        var res = await AssetService.SoftDeleteAssetAsync(asset.Id);
+        if (res.Success)
+        {
+            ToastService.ShowSuccess(res.Message);
+            await LoadDataAsync();
+        }
+        else
+        {
+            ToastService.ShowError(res.Message);
+        }
+    }
+
+    private async Task HandleRestoreAsync(AssetListDto asset)
+    {
+        var res = await AssetService.RestoreAssetAsync(asset.Id);
+        if (res.Success)
+        {
+            ToastService.ShowSuccess(res.Message);
+            await LoadDataAsync();
+        }
+        else
+        {
+            ToastService.ShowError(res.Message);
+        }
+    }
+
+    private static string GetStatusBadgeClass(AssetStatus status) => status switch
+    {
+        AssetStatus.Available => "bg-success",
+        AssetStatus.Assigned => "bg-primary",
+        AssetStatus.InMaintenance => "bg-warning text-dark",
+        AssetStatus.Retired => "bg-secondary",
+        AssetStatus.LostOrStolen => "bg-danger",
+        _ => "bg-secondary"
+    };
+}
